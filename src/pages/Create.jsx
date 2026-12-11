@@ -2,6 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAuth } from "firebase/auth";
 import { toast } from "sonner";
 import { Icon } from "../components/Studio/UI";
+import {
+  Plus, ChevronDown, Palette, LayoutGrid, Zap, Scale, Lightbulb, Mic,
+  ArrowUp, File as FileIcon, Image as ImageIcon, Search, Code, List,
+  LayoutTemplate, X,
+} from "lucide-react";
 import { aiApi } from "../lib/api";
 
 /* ------------------------------------------------------------------ */
@@ -692,6 +697,354 @@ function Modal({ open, onClose, children }) {
       <div className="max-h-[90dvh] w-full max-w-[400px] overflow-y-auto rounded-3xl bg-surf p-5 shadow-2xl sm:p-7">
         {children}
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Animated prompt composer                                            */
+/* ------------------------------------------------------------------ */
+
+function PromptComposer({
+  input,
+  setInput,
+  textareaRef,
+  fileRef,
+  handleFile,
+  attachment,
+  removeAttachment,
+  recording,
+  transcribing,
+  toggleMic,
+  sending,
+  send,
+}) {
+  const [openPanel, setOpenPanel] = useState(null);
+  const [mode, setMode] = useState("Équilibré");
+  const [layout, setLayout] = useState("wide");
+  const [accent, setAccent] = useState("#7C3AED");
+  const rootRef = useRef(null);
+
+  const colors = ["#7C3AED", "#EC4899", "#5C8DFF", "#FF7A5C", "#4FD1A5"];
+  const modes = [
+    { label: "Rapide", icon: Zap, description: "Shorter, quicker responses" },
+    { label: "Équilibré", icon: Scale, description: "A balanced response" },
+    { label: "Réfléchi", icon: Lightbulb, description: "More detailed responses" },
+  ];
+
+  useEffect(() => {
+    const closeOnOutsideClick = (event) => {
+      if (rootRef.current && !rootRef.current.contains(event.target)) {
+        setOpenPanel(null);
+      }
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    return () => document.removeEventListener("mousedown", closeOnOutsideClick);
+  }, []);
+
+  const togglePanel = (panel) => {
+    setOpenPanel((current) => current === panel ? null : panel);
+  };
+
+  const selectedMode = modes.find((item) => item.label === mode) || modes[1];
+  const ModeIcon = selectedMode.icon;
+  const canSend =
+    !sending &&
+    !recording &&
+    !transcribing &&
+    !attachment?.processing &&
+    (!!input.trim() || !!attachment);
+
+  const menuButton =
+    "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-[#35263D] transition hover:bg-[#F3EEF7]";
+
+  return (
+    <div ref={rootRef} className="w-full">
+      <style>{`
+        @property --illia-prompt-angle {
+          syntax: "<angle>";
+          inherits: false;
+          initial-value: 0deg;
+        }
+        .illia-prompt-glow {
+          --illia-prompt-angle: 0deg;
+          background:
+            conic-gradient(
+              from var(--illia-prompt-angle),
+              transparent 0deg,
+              transparent 285deg,
+              var(--illia-prompt-accent) 310deg,
+              #ffffff 326deg,
+              var(--illia-prompt-accent) 342deg,
+              transparent 360deg
+            );
+          animation: illia-prompt-rotate 7s linear infinite;
+        }
+        @keyframes illia-prompt-rotate {
+          to { --illia-prompt-angle: 360deg; }
+        }
+        @keyframes illia-mic-pulse {
+          0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, .48); }
+          100% { box-shadow: 0 0 0 9px rgba(239, 68, 68, 0); }
+        }
+        .illia-mic-recording { animation: illia-mic-pulse 1.35s infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .illia-prompt-glow, .illia-mic-recording { animation: none; }
+        }
+      `}</style>
+
+      {(recording || transcribing) && (
+        <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#E9E2ED] bg-white px-3 py-2.5 text-[13px] font-semibold">
+          <span className={`h-2 w-2 rounded-full bg-rose-500 ${recording ? "animate-pulse" : "opacity-40"}`} />
+          <span className="text-[#51445A]">
+            {transcribing ? "Transcribing your voice..." : "Listening... tap the mic again to stop"}
+          </span>
+        </div>
+      )}
+
+      {attachment && (
+        <div className="mb-3 flex items-center gap-2.5 rounded-xl border border-[#E9E2ED] bg-white px-3 py-2 text-[13px] font-semibold">
+          <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg border border-[#E9E2ED] bg-white">
+            {attachment.kind === "document" ? (
+              <FileIcon className="h-4 w-4 text-violet-300" />
+            ) : attachment.type?.includes("image") ? (
+              <img src={attachment.previewUrl} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <video src={attachment.previewUrl} muted className="h-full w-full object-cover" />
+            )}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-[#35263D]">
+            {attachment.processing
+              ? attachment.kind === "document" ? "Reading document..." : "Optimizing image..."
+              : attachment.name}
+          </span>
+          <button
+            type="button"
+            aria-label="Remove attachment"
+            onClick={removeAttachment}
+            className="rounded-lg p-1.5 text-[#8B7E91] transition hover:bg-[#F0EAF4] hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      <div
+        className="illia-prompt-glow relative rounded-[24px] p-[2px]"
+        style={{ "--illia-prompt-accent": accent }}
+      >
+        <div className={`rounded-[22px] bg-white ${layout === "compact" ? "p-3" : "p-3.5 sm:p-4"}`}>
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            placeholder="Ask anything, or attach an image or document"
+            onChange={(event) => {
+              setInput(event.target.value);
+              event.target.style.height = "auto";
+              event.target.style.height = `${Math.min(150, event.target.scrollHeight)}px`;
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                if (canSend) send();
+              }
+            }}
+            className="max-h-[150px] min-h-[54px] w-full resize-none border-0 bg-transparent px-1 py-2 text-[15px] leading-relaxed text-[#241528] outline-none placeholder:text-[#A79BAE] focus:ring-0"
+          />
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Add menu */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => togglePanel("add")}
+                  aria-expanded={openPanel === "add"}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E9E2ED] bg-[#FAF8FC] px-3 text-[12px] font-semibold text-[#51445A] transition hover:bg-[#F0EAF4]"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add
+                  <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+                </button>
+                {openPanel === "add" && (
+                  <div className="absolute bottom-11 left-0 z-50 w-56 rounded-2xl border border-[#E9E2ED] bg-white p-2 shadow-2xl">
+                    <button type="button" className={menuButton} onClick={() => { setOpenPanel(null); fileRef.current?.click(); }}>
+                      <FileIcon className="h-4 w-4 text-violet-300" />
+                      Upload a file
+                    </button>
+                    <button type="button" className={menuButton} onClick={() => { setOpenPanel(null); fileRef.current?.click(); }}>
+                      <ImageIcon className="h-4 w-4 text-pink-300" />
+                      Upload an image or video
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Tools menu */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => togglePanel("tools")}
+                  aria-expanded={openPanel === "tools"}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E9E2ED] bg-[#FAF8FC] px-3 text-[12px] font-semibold text-[#51445A] transition hover:bg-[#F0EAF4]"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  Tools
+                  <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+                </button>
+                {openPanel === "tools" && (
+                  <div className="absolute bottom-11 left-0 z-50 w-56 rounded-2xl border border-[#E9E2ED] bg-white p-2 shadow-2xl">
+                    {[
+                      [Search, "Web search"],
+                      [ImageIcon, "Generate image"],
+                      [Code, "Analyze code"],
+                      [List, "Create a checklist"],
+                    ].map(([ToolIcon, label]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className={menuButton}
+                        onClick={() => {
+                          setOpenPanel(null);
+                          toast(`${label} is not connected to this chat yet.`);
+                        }}
+                      >
+                        <ToolIcon className="h-4 w-4 text-violet-300" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Layout menu */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => togglePanel("layout")}
+                  aria-expanded={openPanel === "layout"}
+                  className="grid h-9 w-9 place-items-center rounded-full border border-[#E9E2ED] bg-[#FAF8FC] text-[#65566D] transition hover:bg-[#F0EAF4]"
+                  aria-label="Composer layout"
+                >
+                  <LayoutTemplate className="h-4 w-4" />
+                </button>
+                {openPanel === "layout" && (
+                  <div className="absolute bottom-11 left-0 z-50 w-44 rounded-2xl border border-[#E9E2ED] bg-white p-2 shadow-2xl">
+                    {[
+                      ["wide", "Comfortable"],
+                      ["compact", "Compact"],
+                    ].map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => { setLayout(value); setOpenPanel(null); }}
+                        className={`${menuButton} ${layout === value ? "bg-[#F0EAF4] text-[#241528]" : ""}`}
+                      >
+                        {label}
+                        {layout === value && <span className="ml-auto text-violet-600">✓</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Accent color menu */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => togglePanel("color")}
+                  aria-expanded={openPanel === "color"}
+                  className="grid h-9 w-9 place-items-center rounded-full border border-[#E9E2ED] bg-[#FAF8FC] text-[#65566D] transition hover:bg-[#F0EAF4]"
+                  aria-label="Change prompt accent"
+                >
+                  <Palette className="h-4 w-4" />
+                </button>
+                {openPanel === "color" && (
+                  <div className="absolute bottom-11 left-0 z-50 flex gap-2 rounded-2xl border border-[#E9E2ED] bg-white p-3 shadow-2xl">
+                    {colors.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        aria-label={`Use ${color} accent`}
+                        onClick={() => { setAccent(color); setOpenPanel(null); }}
+                        className={`h-6 w-6 rounded-full border-2 ${accent === color ? "border-[#7C3AED]" : "border-transparent"}`}
+                        style={{ backgroundColor: color }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Response mode */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => togglePanel("mode")}
+                  aria-expanded={openPanel === "mode"}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E9E2ED] bg-[#FAF8FC] px-3 text-[12px] font-semibold text-[#51445A] transition hover:bg-[#F0EAF4]"
+                >
+                  <ModeIcon className="h-3.5 w-3.5 text-violet-300" />
+                  <span className="hidden sm:inline">{mode}</span>
+                  <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+                </button>
+                {openPanel === "mode" && (
+                  <div className="absolute bottom-11 left-0 z-50 w-60 rounded-2xl border border-[#E9E2ED] bg-white p-2 shadow-2xl">
+                    {modes.map(({ label, icon: ItemIcon, description }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => { setMode(label); setOpenPanel(null); }}
+                        className={`${menuButton} ${mode === label ? "bg-[#F0EAF4]" : ""}`}
+                      >
+                        <ItemIcon className="h-4 w-4 shrink-0 text-violet-300" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block">{label}</span>
+                          <span className="mt-0.5 block text-[11px] font-normal text-[#8B7E91]">{description}</span>
+                        </span>
+                        {mode === label && <span className="text-violet-600">✓</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label={recording ? "Stop recording" : "Record voice message"}
+                onClick={toggleMic}
+                disabled={transcribing}
+                className={`grid h-9 w-9 place-items-center rounded-full border transition disabled:opacity-40 ${
+                  recording
+                    ? "illia-mic-recording border-rose-400 bg-rose-500/15 text-rose-300"
+                    : "border-[#E9E2ED] bg-[#FAF8FC] text-[#65566D] hover:bg-[#F0EAF4]"
+                }`}
+              >
+                <Mic className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Send message"
+                onClick={() => send()}
+                disabled={!canSend}
+                className="grad grid h-9 w-9 place-items-center rounded-full text-white shadow-lg shadow-violet-500/20 transition hover:scale-[1.03] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ArrowUp className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*,video/*,.pdf,.docx,.txt,.md,.csv,.json"
+        className="sr-only"
+        onChange={handleFile}
+      />
     </div>
   );
 }
@@ -1977,140 +2330,24 @@ export default function Create() {
               </div>
             </div>
 
-            {/* Composer */}
+            {/* Animated composer. Existing chat, upload, voice and send handlers remain connected. */}
             <div className="shrink-0 border-t border-line px-3 py-3.5 sm:px-4">
-              {(recording || transcribing) && (
-                <div className="mb-2.5 flex items-center gap-2 rounded-xl border border-line bg-alt px-3 py-2 text-[13px] font-semibold">
-                  <span
-                    className={`h-2 w-2 rounded-full bg-rose-500 ${
-                      recording ? "animate-pulse" : "opacity-40"
-                    }`}
-                  />
-                  <span className="text-mute">
-                    {transcribing
-                      ? "Transcribing your voice..."
-                      : "Listening... tap the mic again to stop"}
-                  </span>
-                </div>
-              )}
-
-              {attachment && (
-                <div className="mb-2.5 flex items-center gap-2.5 rounded-xl border border-line bg-alt px-3 py-2 text-[13px] font-semibold">
-                  <span className="grid h-[30px] w-[30px] shrink-0 place-items-center overflow-hidden rounded-lg border border-line bg-surf">
-                    {attachment.kind === "document" ? (
-                      <Icon
-                        d={I.file}
-                        className="h-4 w-4 text-violet-300"
-                      />
-                    ) : attachment.type?.includes("image") ? (
-                      <img
-                        src={attachment.previewUrl}
-                        alt=""
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <video
-                        src={attachment.previewUrl}
-                        muted
-                        className="h-full w-full object-cover"
-                      />
-                    )}
-                  </span>
-
-                  <span className="min-w-0 flex-1 truncate">
-                    {attachment.processing
-                      ? attachment.kind === "document"
-                        ? "Reading document..."
-                        : "Optimizing image..."
-                      : attachment.name}
-                  </span>
-
-                  <button
-                    type="button"
-                    aria-label="Remove attachment"
-                    onClick={removeAttachment}
-                    className="text-faint hover:text-ink"
-                  >
-                    <Icon d={I.x} className="h-[15px] w-[15px]" />
-                  </button>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-end gap-2 sm:flex-nowrap">
-                <textarea
-                  ref={textareaRef}
-                  rows={1}
-                  value={input}
-                  placeholder="Ask anything, or attach an image or document"
-                  onChange={(e) => {
-                    setInput(e.target.value);
-                    e.target.style.height = "auto";
-                    e.target.style.height = `${Math.min(
-                      120,
-                      e.target.scrollHeight
-                    )}px`;
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      send();
-                    }
-                  }}
-                  className="order-first max-h-[120px] min-h-[40px] w-full resize-none rounded-[14px] border-[1.5px] border-line bg-alt px-3.5 py-2.5 text-base leading-normal text-ink outline-none placeholder:text-faint focus:border-vio focus:bg-surf sm:order-none sm:w-auto sm:flex-1 sm:text-[14.5px]"
-                />
-
-                <button
-                  type="button"
-                  aria-label="Attach image, video or document"
-                  onClick={() => fileRef.current?.click()}
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-[1.5px] border-line bg-alt text-mute hover:border-vio hover:text-vio sm:order-first"
-                >
-                  <Icon d={I.clip} className="h-[18px] w-[18px]" />
-                </button>
-
-                <button
-                  type="button"
-                  aria-label={
-                    recording
-                      ? "Stop recording"
-                      : "Record voice message"
-                  }
-                  onClick={toggleMic}
-                  disabled={transcribing}
-                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border-[1.5px] disabled:opacity-50 sm:order-first ${
-                    recording
-                      ? "animate-pulse border-rose-500 bg-rose-500/10 text-rose-500"
-                      : "border-line bg-alt text-mute hover:border-vio hover:text-vio"
-                  }`}
-                >
-                  <Icon d={I.mic} className="h-[18px] w-[18px]" />
-                </button>
-
-                <button
-                  type="button"
-                  aria-label="Send message"
-                  onClick={() => send()}
-                  disabled={
-                    sending ||
-                    recording ||
-                    transcribing ||
-                    attachment?.processing ||
-                    (!input.trim() && !attachment)
-                  }
-                  className="grad ml-auto grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white disabled:opacity-50 sm:ml-0"
-                >
-                  <Icon d={I.send} className="h-[17px] w-[17px]" />
-                </button>
-              </div>
+              <PromptComposer
+                input={input}
+                setInput={setInput}
+                textareaRef={textareaRef}
+                fileRef={fileRef}
+                handleFile={handleFile}
+                attachment={attachment}
+                removeAttachment={removeAttachment}
+                recording={recording}
+                transcribing={transcribing}
+                toggleMic={toggleMic}
+                sending={sending}
+                send={send}
+              />
             </div>
 
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*,video/*,.pdf,.docx,.txt,.md,.csv,.json"
-              className="sr-only"
-              onChange={handleFile}
-            />
           </section>
         )}
 
